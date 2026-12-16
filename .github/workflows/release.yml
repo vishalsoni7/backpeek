@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin # Apple Silicon
+          - target: x86_64-apple-darwin # Intel
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # Unsigned (ad-hoc signed) build. Users approve it once in
+      # System Settings → Privacy & Security → Open Anyway (see README).
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "BackPeek ${{ github.ref_name }}"
+          releaseBody: |
+            Download the `.dmg` for your Mac:
+            - **Apple Silicon (M1 and newer):** `aarch64`
+            - **Intel:** `x64`
+
+            First launch: see [First launch on Mac](https://github.com/vishalsoni7/backpeek#first-launch-on-mac).
+          releaseDraft: true
+          prerelease: true
+          args: --target ${{ matrix.target }}
