@@ -1,0 +1,66 @@
+[package]
+name = "backpeek"
+version = "0.1.0"
+description = "Peek inside your iPhone backups"
+authors = ["Vishal Soni"]
+license = "MIT"
+repository = "https://github.com/vishalsoni7/backpeek"
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "backpeek_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# The program is called "BackPeek" so macOS shows that name in the Dock and app switcher,
+# also while developing with `npm run tauri dev`.
+[[bin]]
+name = "BackPeek"
+path = "src/main.rs"
+
+[lints.rust]
+# `--cfg check_macos` type-checks the macOS-only code on other systems (see imageio.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(check_macos)'] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+plist = "1"
+chrono = { version = "0.4", default-features = false, features = ["serde", "std", "clock"] }
+dirs = "6"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+pbkdf2 = "0.13.0"
+hmac = "0.13.0"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+aes = "0.9.4"
+tempfile = "3.27.0"
+tauri-plugin-dialog = "2.9.0"
+hex = "0.4.3"
+
+
+# Crypto is very slow without optimizations (unlocking would take minutes in `tauri dev`),
+# so always optimize dependencies, even in development builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+# The password hashing is generic code compiled inside BackPeek itself, so optimize it too.
+[profile.dev.package.backpeek]
+opt-level = 2
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
