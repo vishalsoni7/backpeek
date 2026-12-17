@@ -1,8 +1,14 @@
 import { Camera, ChevronLeft, ChevronRight, CircleDot, Heart, Info, MapPin, Share, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type WheelEvent } from "react";
 import { itemDetails, openInMaps, rawUrl, viewUrl } from "../lib/api";
 import { dayLabel, formatDuration, formatSize, timeLabel } from "../lib/format";
 import type { Details, MediaItem } from "../lib/types";
+import { Thumb } from "./PhotoGrid";
+
+/** How far (in trackpad scroll units) a two-finger swipe must travel to change photo. */
+const SWIPE_THRESHOLD = 90;
+/** A swipe has ended when no scroll events arrive for this long (ms), including momentum. */
+const SWIPE_END_MS = 160;
 
 interface Props {
   backupId: string;
@@ -18,10 +24,46 @@ export function Viewer({ backupId, items, index, onIndex, onClose, onSave }: Pro
   const [showInfo, setShowInfo] = useState(false);
   const [playingLive, setPlayingLive] = useState(false);
 
-  const prev = () => onIndex((index - 1 + items.length) % items.length);
-  const next = () => onIndex((index + 1) % items.length);
+  // Like Photos: stop at the first and last item instead of wrapping around.
+  const [direction, setDirection] = useState<"next" | "prev" | null>(null);
+  const go = (to: number) => {
+    if (to < 0 || to >= items.length || to === index) return;
+    setDirection(to > index ? "next" : "prev");
+    onIndex(to);
+  };
+  const prev = () => go(index - 1);
+  const next = () => go(index + 1);
 
   useEffect(() => setPlayingLive(false), [item?.id]);
+
+  // Two-finger horizontal swipe on the trackpad: the photo follows the fingers, and past a
+  // threshold moves to the next/previous one. The rest of that gesture (including macOS's
+  // momentum scrolling) is then ignored, so one swipe moves exactly one photo.
+  const [dragX, setDragX] = useState(0);
+  const swipe = useRef({ total: 0, done: false, timer: 0 as number | undefined });
+  const onWheel = (e: WheelEvent) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; // vertical scroll: not a swipe
+    const g = swipe.current;
+    window.clearTimeout(g.timer);
+    g.timer = window.setTimeout(() => {
+      g.total = 0;
+      g.done = false;
+      setDragX(0);
+    }, SWIPE_END_MS);
+    if (g.done) return;
+    g.total += e.deltaX;
+    const atStart = index === 0 && g.total < 0;
+    const atEnd = index === items.length - 1 && g.total > 0;
+    if (!atStart && !atEnd && Math.abs(g.total) >= SWIPE_THRESHOLD) {
+      g.done = true;
+      setDragX(0);
+      if (g.total > 0) next();
+      else prev();
+      return;
+    }
+    // Follow the fingers; resist at the ends (rubber band).
+    setDragX(-g.total * (atStart || atEnd ? 0.25 : 0.9));
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -66,7 +108,14 @@ export function Viewer({ backupId, items, index, onIndex, onClose, onSave }: Pro
       </header>
 
       <div className="viewer-body">
+        <div className="viewer-main" onWheel={onWheel}>
         <div className="viewer-stage" onClick={(e) => e.target === e.currentTarget && onClose()}>
+          <div
+            key={item.id}
+            className={`viewer-media${dragX ? " dragging" : ""}${direction ? ` from-${direction}` : ""}`}
+            style={dragX ? { transform: `translateX(${dragX}px)` } : undefined}
+            onClick={(e) => e.target === e.currentTarget && onClose()}
+          >
           {item.kind === "video" ? (
             <video key={item.id} src={rawUrl(backupId, item.id)} controls autoPlay playsInline />
           ) : playingLive && item.liveVideo ? (
@@ -80,14 +129,66 @@ export function Viewer({ backupId, items, index, onIndex, onClose, onSave }: Pro
           ) : (
             <img key={item.id} src={viewUrl(backupId, item.id)} alt={item.name} draggable={false} />
           )}
-          {items.length > 1 ? (
-            <>
-              <button className="nav prev" aria-label="Previous" onClick={prev}><ChevronLeft size={26} /></button>
-              <button className="nav next" aria-label="Next" onClick={next}><ChevronRight size={26} /></button>
-            </>
+          </div>
+          {index > 0 ? (
+            <button className="nav prev" aria-label="Previous" onClick={prev}><ChevronLeft size={26} /></button>
+          ) : null}
+          {index < items.length - 1 ? (
+            <button className="nav next" aria-label="Next" onClick={next}><ChevronRight size={26} /></button>
           ) : null}
         </div>
+        {items.length > 1 ? <Filmstrip backupId={backupId} items={items} index={index} onPick={go} /> : null}
+        </div>
         {showInfo ? <InfoPanel backupId={backupId} item={item} onClose={() => setShowInfo(false)} /> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The strip of thumbnails under the photo, like on the iPhone: the current item is wider
+ * and centred; click any thumbnail to jump to it. Only the thumbnails near the current item
+ * are drawn, so it stays fast with tens of thousands of items.
+ */
+function Filmstrip({ backupId, items, index, onPick }: {
+  backupId: string;
+  items: MediaItem[];
+  index: number;
+  onPick: (i: number) => void;
+}) {
+  const SMALL = 34;
+  const CURRENT = 62;
+  const GAP = 2;
+  const REACH = 40;
+  const from = Math.max(0, index - REACH);
+  const to = Math.min(items.length, index + REACH + 1);
+
+  const offset = (i: number) => {
+    if (i === index) return -CURRENT / 2;
+    const steps = Math.abs(i - index) - 1;
+    const away = CURRENT / 2 + GAP + steps * (SMALL + GAP);
+    return i < index ? -(away + SMALL) : away;
+  };
+
+  return (
+    <div className="filmstrip" aria-label="All items">
+      <div className="film-track">
+        {items.slice(from, to).map((it, k) => {
+          const i = from + k;
+          const current = i === index;
+          return (
+            <button
+              key={it.id}
+              className={`film${current ? " on" : ""}`}
+              style={{ width: current ? CURRENT : SMALL, transform: `translateX(${offset(i)}px)` }}
+              onClick={() => onPick(i)}
+              aria-label={it.name}
+              aria-current={current}
+            >
+              <Thumb backupId={backupId} item={it} />
+            </button>
+          );
+        })}
       </div>
     </div>
   );

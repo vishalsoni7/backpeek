@@ -55,6 +55,25 @@ pub fn default_backup_dir() -> PathBuf {
         .join("Backup")
 }
 
+/// Total size of a backup folder in bytes (walks every file, so call it off the main thread).
+pub fn folder_size(path: &Path) -> u64 {
+    fn walk(p: &Path) -> u64 {
+        std::fs::read_dir(p)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|e| match e.file_type() {
+                        Ok(t) if t.is_dir() => walk(&e.path()),
+                        Ok(_) => e.metadata().map(|m| m.len()).unwrap_or(0),
+                        Err(_) => 0,
+                    })
+                    .sum()
+            })
+            .unwrap_or(0)
+    }
+    walk(path)
+}
+
 pub fn scan(dir: &Path) -> ScanResult {
     let dir_str = dir.to_string_lossy().to_string();
     let entries = match std::fs::read_dir(dir) {

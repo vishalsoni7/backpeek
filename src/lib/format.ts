@@ -10,6 +10,20 @@ const MODEL_NAMES: Record<string, string> = {
 export const modelName = (model: string | null) =>
   model ? MODEL_NAMES[model] ?? model : "Unknown device";
 
+/** "3 years ago", "yesterday" */
+export function relativeTime(iso: string | null) {
+  if (!iso) return "";
+  const seconds = (new Date(iso).getTime() - Date.now()) / 1000;
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60],
+  ];
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  for (const [unit, s] of units) {
+    if (Math.abs(seconds) >= s) return rtf.format(Math.round(seconds / s), unit);
+  }
+  return "just now";
+}
+
 export const formatDate = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })

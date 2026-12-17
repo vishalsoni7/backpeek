@@ -82,6 +82,16 @@ async fn open_backup(
     }
 }
 
+/// Size of a backup on disk, in bytes.
+#[tauri::command]
+async fn backup_size(path: String) -> u64 {
+    let path = PathBuf::from(path);
+    if !path.join("Manifest.plist").exists() {
+        return 0;
+    }
+    tauri::async_runtime::spawn_blocking(move || backup::folder_size(&path)).await.unwrap_or(0)
+}
+
 /// Camera, lens, size and location for one item (from the Photos library), if known.
 #[tauri::command]
 fn item_details(state: State<'_, AppState>, id: String, file_id: String) -> Option<photos::Details> {
@@ -208,7 +218,7 @@ pub fn run() {
                 responder.respond(server::handle(&state, &request));
             });
         })
-        .invoke_handler(tauri::generate_handler![list_backups, open_backup, close_backup, export_media, item_details, thumb_cache_size, clear_thumb_cache])
+        .invoke_handler(tauri::generate_handler![list_backups, open_backup, close_backup, export_media, item_details, backup_size, thumb_cache_size, clear_thumb_cache])
         .build(tauri::generate_context!())
         .expect("error while starting BackPeek")
         .run(|app, event| {

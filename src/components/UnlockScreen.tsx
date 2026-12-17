@@ -1,3 +1,4 @@
+import { ChevronLeft, Lock } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { BackupInfo } from "../lib/types";
 
@@ -18,9 +19,15 @@ export function UnlockScreen({ backup, busy, error, onUnlock, onCancel }: Props)
   };
 
   return (
-    <div className="message unlock">
-      <div className="unlock-icon" aria-hidden>🔒</div>
-      <h2>{backup.deviceName} is encrypted</h2>
+    <div className="unlock">
+      <button className="link unlock-back" onClick={onCancel} disabled={busy}>
+        <ChevronLeft size={15} /> Backups
+      </button>
+      <div className="unlock-badge" aria-hidden>
+        <img src="/logo.png" alt="" width="76" height="76" />
+        <span><Lock size={16} strokeWidth={2.4} /></span>
+      </div>
+      <h2>Unlock “{backup.deviceName}”</h2>
       <p>
         Enter the <b>backup password</b> you chose when you turned on “Encrypt local backup” in Finder or iTunes.
         It isn't your iPhone passcode or Apple ID password.
@@ -46,10 +53,9 @@ export function UnlockScreen({ backup, busy, error, onUnlock, onCancel }: Props)
         </p>
       ) : null}
       {error ? <p className="error">{error}</p> : null}
-      <p className="muted small">
+      <p className="muted small unlock-note">
         Your password never leaves this Mac and isn't saved. Nothing in the backup is changed.
       </p>
-      <button className="link" onClick={onCancel} disabled={busy}>← Back to backups</button>
     </div>
   );
 }

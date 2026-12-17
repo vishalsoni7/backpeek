@@ -27,6 +27,8 @@ export const itemDetails = (id: string, fileId: string) =>
 export const openInMaps = (lat: number, lon: number) =>
   openUrl(`https://maps.apple.com/?ll=${lat},${lon}&q=Photo%20location`);
 
+export const backupSize = (path: string) => invoke<number>("backup_size", { path });
+
 export const thumbCacheSize = () => invoke<number>("thumb_cache_size");
 export const clearThumbCache = () => invoke<void>("clear_thumb_cache");
 

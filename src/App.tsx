@@ -38,6 +38,17 @@ export default function App() {
     rescan();
   }, [rescan]);
 
+  const chooseBackupFolder = async () => {
+    const dir = await chooseFolder("Choose the folder that contains your backups");
+    if (!dir) return;
+    setScanning(true);
+    try {
+      setScan(await listBackups(dir));
+    } finally {
+      setScanning(false);
+    }
+  };
+
   const open = async (backup: BackupInfo, password?: string) => {
     setError(null);
     if (backup.encrypted && !password) {
@@ -89,16 +100,8 @@ export default function App() {
   return (
     <div className="app">
       {screen.name !== "gallery" ? (
-        <header className="topbar" data-tauri-drag-region>
-          <div className="brand" data-tauri-drag-region>
-            <img className="logo" src="/logo.png" alt="" width="26" height="26" />
-            <span>BackPeek</span>
-          </div>
-          {screen.name === "home" ? (
-            <button className="btn" onClick={rescan} disabled={scanning}>
-              {scanning ? "Scanning…" : "Rescan"}
-            </button>
-          ) : null}
+        <header className="titlebar" data-tauri-drag-region>
+          <span data-tauri-drag-region>BackPeek</span>
         </header>
       ) : null}
 
@@ -107,9 +110,15 @@ export default function App() {
 
         {screen.name === "home" ? (
           scan ? (
-            <BackupList result={scan} onRetry={rescan} onOpen={(b) => open(b)} />
+            <BackupList
+              result={scan}
+              scanning={scanning}
+              onRescan={rescan}
+              onChooseFolder={chooseBackupFolder}
+              onOpen={(b) => open(b)}
+            />
           ) : (
-            <p className="muted center">Looking for backups…</p>
+            <p className="muted center"><span className="spinner" aria-hidden /> Looking for backups…</p>
           )
         ) : null}
 
