@@ -217,28 +217,8 @@ fn serve_view(state: &AppState, backup: &OpenBackup, item: &MediaItem, range: Op
 }
 
 fn serve_thumb(state: &AppState, backup: &OpenBackup, item: &MediaItem) -> Response<Vec<u8>> {
-    // 1. Saved from an earlier launch.
-    if let Some(d) = backup.thumbs.as_ref().and_then(|c| c.get(&item.id, item.size, "t")) {
-        return jpeg(d);
-    }
-    // 2. iOS already made a small preview for many Camera Roll photos.
-    if let Some(thumb_id) = &item.ios_thumb
-        && let Ok(d) = backup.read_all(thumb_id)
-    {
-        return jpeg(d);
-    }
-    // 3. Make one.
-    let made = match item.kind {
-        Kind::Photo => state.images.run(cores(), || photo_thumb(backup, item)),
-        Kind::Video => state.videos.run(3, || video_thumb(backup, &item.id)),
-    };
-    match made {
-        Some(d) => {
-            if let Some(c) = &backup.thumbs {
-                c.put(&item.id, item.size, "t", &d);
-            }
-            jpeg(d)
-        }
+    match thumb_bytes(state, backup, item) {
+        Some(d) => jpeg(d),
         // Small web images can be their own thumbnail if nothing else worked (e.g. not on a Mac).
         None if item.kind == Kind::Photo && WEB_IMAGE_EXT.contains(&item.ext.as_str()) && item.size <= SMALL_IMAGE => {
             serve_file(backup, &item.id, &item.ext, None)
@@ -246,6 +226,29 @@ fn serve_thumb(state: &AppState, backup: &OpenBackup, item: &MediaItem) -> Respo
         // No preview possible: the UI shows a placeholder.
         None => respond(StatusCode::NO_CONTENT, "text/plain", Vec::new()),
     }
+}
+
+/// A small JPEG preview of an item, if one can be had.
+pub fn thumb_bytes(state: &AppState, backup: &OpenBackup, item: &MediaItem) -> Option<Vec<u8>> {
+    // 1. Saved from an earlier launch.
+    if let Some(d) = backup.thumbs.as_ref().and_then(|c| c.get(&item.id, item.size, "t")) {
+        return Some(d);
+    }
+    // 2. iOS already made a small preview for many Camera Roll photos.
+    if let Some(thumb_id) = &item.ios_thumb
+        && let Ok(d) = backup.read_all(thumb_id)
+    {
+        return Some(d);
+    }
+    // 3. Make one.
+    let made = match item.kind {
+        Kind::Photo => state.images.run(cores(), || photo_thumb(backup, item)),
+        Kind::Video => state.videos.run(3, || video_thumb(backup, &item.id)),
+    }?;
+    if let Some(c) = &backup.thumbs {
+        c.put(&item.id, item.size, "t", &made);
+    }
+    Some(made)
 }
 
 fn photo_thumb(backup: &OpenBackup, item: &MediaItem) -> Option<Vec<u8>> {

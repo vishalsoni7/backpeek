@@ -297,6 +297,16 @@ impl OpenBackup {
     }
 }
 
+/// A file name that is safe on any disk: odd characters become `_`.
+pub fn safe_name(s: &str) -> String {
+    let cleaned: String = s
+        .chars()
+        .map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '_' })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.').to_string();
+    if cleaned.is_empty() { "file".into() } else { cleaned }
+}
+
 /// Delete temp folders left behind if BackPeek was force-quit.
 pub fn remove_stale_temp_dirs() {
     if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {

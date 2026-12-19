@@ -56,12 +56,14 @@ macOS protects the folder where backups are kept. Give BackPeek **Full Disk Acce
 - [x] Favorites, Recently Deleted, Hidden, Media Types (Videos, Selfies, Live Photos, Portrait, Panoramas,
       Slo-mo, Time-lapse, Bursts, Screenshots) and your albums — read from the backup's Photos library
 - [x] Photos and videos saved by apps (WhatsApp, Telegram and more)
-- [x] Full-screen viewer with Live Photo playback, video, and an info panel (camera, lens, exposure, location)
+- [x] Full-screen viewer with Live Photo playback, video, an info panel (camera, lens, exposure, location),
+      trackpad swipes and a filmstrip
 - [x] Export to a folder
 - [x] Encrypted backups (with your backup password), decrypted on the fly
 - [x] Fast thumbnails (Apple ImageIO, hardware AES) and smooth scrolling for 50,000+ photos
 - [x] Thumbnails saved between launches — encrypted for encrypted backups
-- [ ] Select several items; share menu, drag and drop, copy
+- [x] Select several items (click, ⌘-click, Shift-click, ⌘A); Share menu (AirDrop, Messages, Mail…),
+      drag to Finder or another app, ⌘C to copy as files
 - [ ] Map of where photos were taken
 - [ ] Remember password in macOS Keychain (optional)
 - [ ] Windows version
@@ -102,7 +104,8 @@ scripts/                  make_test_backups.py (regenerates the test backups)
 ## Privacy and security
 
 - Encrypted files are decrypted in memory as they're shown. Full-size previews of HEIC photos go to a
-  private temp folder that's deleted when you close the backup or quit.
+  private temp folder that's deleted when you close the backup or quit. Items you share, copy or drag
+  out are put there too, because other apps need real files.
 - Thumbnails are saved in `~/Library/Caches/com.vishalsoni7.backpeek` so reopening is fast. For encrypted
   backups they're encrypted (AES-256) with a key derived from your backup password, and their file names
   are keyed hashes, so they reveal nothing without the password. Delete them any time from the backups screen.

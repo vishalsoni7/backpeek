@@ -46,7 +46,14 @@ aes = "0.9.4"
 tempfile = "3.27.0"
 tauri-plugin-dialog = "2.9.0"
 hex = "0.4.3"
+tauri-plugin-drag = "2"
 
+
+# The Share menu and copying files to the clipboard use AppKit directly.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSSharingService", "NSPasteboard", "NSView", "NSResponder"] }
 
 # Crypto is very slow without optimizations (unlocking would take minutes in `tauri dev`),
 # so always optimize dependencies, even in development builds.

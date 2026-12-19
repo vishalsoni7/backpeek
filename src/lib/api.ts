@@ -1,3 +1,4 @@
+import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -55,6 +56,28 @@ export async function exportMedia(
     unlisten();
   }
 }
+
+/** Where a button is on screen, for placing the Share menu next to it. */
+export type Anchor = { x: number; y: number; width: number; height: number };
+
+export const anchorOf = (el: Element): Anchor => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+};
+
+/** Copies items out of the backup as real files, ready to drag to another app. */
+export const prepareFiles = (id: string, fileIds: string[]) =>
+  invoke<{ paths: string[]; icon: string }>("prepare_files", { id, fileIds });
+
+/** Opens the macOS Share menu (AirDrop, Messages, Mail…) for these items. */
+export const shareFiles = (id: string, fileIds: string[], anchor: Anchor) =>
+  invoke<void>("share_files", { id, fileIds, anchor });
+
+/** Puts these items on the clipboard as files, ready to paste in Finder or another app. */
+export const copyFiles = (id: string, fileIds: string[]) => invoke<void>("copy_files", { id, fileIds });
+
+/** Starts dragging files out of the window. Only works while the mouse button is held down. */
+export const dragFiles = (paths: string[], icon: string) => startDrag({ item: paths, icon });
 
 export const revealInFinder = (path: string) => revealItemInDir(path);
 

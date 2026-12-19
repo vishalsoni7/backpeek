@@ -7,9 +7,10 @@ pub mod manifest;
 pub mod media;
 pub mod photos;
 pub mod server;
+pub mod share;
 pub mod thumbcache;
 
-use library::{OpenBackup, OpenError};
+use library::{safe_name, OpenBackup, OpenError};
 use media::MediaItem;
 use serde::Serialize;
 use server::AppState;
@@ -131,15 +132,6 @@ struct ExportResult {
     folder: String,
 }
 
-fn safe_name(s: &str) -> String {
-    let cleaned: String = s
-        .chars()
-        .map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '_' })
-        .collect();
-    let cleaned = cleaned.trim().trim_start_matches('.').to_string();
-    if cleaned.is_empty() { "file".into() } else { cleaned }
-}
-
 fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let candidate = dir.join(name);
     if !candidate.exists() {
@@ -203,6 +195,77 @@ async fn export_media(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Prepared {
+    paths: Vec<String>,
+    icon: String,
+}
+
+fn to_strings(paths: &[PathBuf]) -> Vec<String> {
+    paths.iter().map(|p| p.to_string_lossy().to_string()).collect()
+}
+
+/// Copy items out of the backup as real files (for dragging them to another app),
+/// plus a preview picture to show while dragging.
+#[tauri::command]
+async fn prepare_files(app: tauri::AppHandle, id: String, file_ids: Vec<String>) -> Result<Prepared, String> {
+    let backup = app.state::<AppState>().get(&id).ok_or("This backup isn't open any more.")?;
+    let first = file_ids.first().cloned().ok_or("Nothing selected.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = share::prepare(&backup, &file_ids).map_err(|e| format!("Couldn't prepare the files: {e}"))?;
+        let icon = share::drag_icon(&app.state::<AppState>(), &backup, &first).map_err(|e| e.to_string())?;
+        Ok(Prepared { paths: to_strings(&paths), icon: icon.to_string_lossy().to_string() })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+async fn prepared_paths(state: &AppState, id: &str, file_ids: Vec<String>) -> Result<Vec<PathBuf>, String> {
+    let backup = state.get(id).ok_or("This backup isn't open any more.")?;
+    tauri::async_runtime::spawn_blocking(move || share::prepare(&backup, &file_ids))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Couldn't prepare the files: {e}"))
+}
+
+/// Open the macOS Share menu (AirDrop, Messages, Mail…) for these items, below `anchor`.
+#[tauri::command]
+async fn share_files(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+    file_ids: Vec<String>,
+    anchor: share::Anchor,
+) -> Result<(), String> {
+    let paths = prepared_paths(&state, &id, file_ids).await?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(share::show_share_menu(&w, &paths, anchor));
+        })
+        .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?
+}
+
+/// Put these items on the clipboard as files, ready to paste in Finder, Mail and so on.
+#[tauri::command]
+async fn copy_files(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    file_ids: Vec<String>,
+) -> Result<(), String> {
+    let paths = prepared_paths(&state, &id, file_ids).await?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(share::copy_files(&paths));
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     library::remove_stale_temp_dirs();
@@ -210,6 +273,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init())
         .manage(AppState::default())
         .register_asynchronous_uri_scheme_protocol("backpeek", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -218,7 +282,7 @@ pub fn run() {
                 responder.respond(server::handle(&state, &request));
             });
         })
-        .invoke_handler(tauri::generate_handler![list_backups, open_backup, close_backup, export_media, item_details, backup_size, thumb_cache_size, clear_thumb_cache])
+        .invoke_handler(tauri::generate_handler![list_backups, open_backup, close_backup, export_media, item_details, backup_size, thumb_cache_size, clear_thumb_cache, prepare_files, share_files, copy_files])
         .build(tauri::generate_context!())
         .expect("error while starting BackPeek")
         .run(|app, event| {

@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackupList } from "./components/BackupList";
 import { Library } from "./components/Library";
 import { UnlockScreen } from "./components/UnlockScreen";
 import { Viewer } from "./components/Viewer";
-import { chooseFolder, closeBackup, exportMedia, listBackups, openBackup, revealInFinder } from "./lib/api";
+import {
+  chooseFolder, closeBackup, copyFiles, dragFiles, exportMedia, listBackups, openBackup, prepareFiles, revealInFinder,
+  shareFiles, type Anchor,
+} from "./lib/api";
+import { plural } from "./lib/format";
 import type { BackupInfo, MediaItem, Opened, ScanResult } from "./lib/types";
 import "./App.css";
 
@@ -97,6 +101,61 @@ export default function App() {
     }
   };
 
+  // Big videos take a moment to decrypt; meanwhile let the user know something is happening.
+  const busyToast = (text: string) => setTimeout(() => setToast({ text }), 400);
+
+  const doShare = async (items: MediaItem[], anchor: Anchor) => {
+    if (screen.name !== "gallery" || !items.length) return;
+    const t = busyToast(`Getting ${plural(items.length, "item")} ready to share…`);
+    try {
+      await shareFiles(screen.opened.id, items.map((i) => i.id), anchor);
+      setToast(null);
+    } catch (e) {
+      setToast({ text: `Couldn't share: ${String(e)}` });
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  const doCopy = async (items: MediaItem[]) => {
+    if (screen.name !== "gallery" || !items.length) return;
+    const t = busyToast(`Copying ${plural(items.length, "item")}…`);
+    try {
+      await copyFiles(screen.opened.id, items.map((i) => i.id));
+      setToast({ text: `Copied ${plural(items.length, "item")}. Paste in Finder or another app.` });
+    } catch (e) {
+      setToast({ text: `Couldn't copy: ${String(e)}` });
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  const dragging = useRef(false);
+  const doDrag = async (items: MediaItem[]) => {
+    if (screen.name !== "gallery" || !items.length || dragging.current) return;
+    dragging.current = true;
+    // The drag can only start while the mouse button is still down.
+    let released = false;
+    const onUp = () => (released = true);
+    window.addEventListener("pointerup", onUp, { once: true });
+    const t = busyToast(`Getting ${plural(items.length, "item")} ready to drag…`);
+    try {
+      const { paths, icon } = await prepareFiles(screen.opened.id, items.map((i) => i.id));
+      if (released) {
+        setToast({ text: "The files are ready. Drag them again." });
+      } else {
+        setToast(null);
+        await dragFiles(paths, icon);
+      }
+    } catch (e) {
+      setToast({ text: `Couldn't drag: ${String(e)}` });
+    } finally {
+      clearTimeout(t);
+      window.removeEventListener("pointerup", onUp);
+      dragging.current = false;
+    }
+  };
+
   return (
     <div className="app">
       {screen.name !== "gallery" ? (
@@ -146,6 +205,10 @@ export default function App() {
             onBack={back}
             onOpenItem={(items, index) => setViewer({ items, index })}
             onExport={doExport}
+            onShare={doShare}
+            onCopy={doCopy}
+            onDragOut={doDrag}
+            keyboardActive={!viewer}
           />
         ) : null}
       </main>
@@ -158,6 +221,7 @@ export default function App() {
           onIndex={(index) => setViewer({ ...viewer, index })}
           onClose={() => setViewer(null)}
           onSave={(item) => doExport([item], item.name)}
+          onShare={(item, anchor) => doShare([item], anchor)}
         />
       ) : null}
 

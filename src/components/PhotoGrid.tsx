@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CircleDot, Heart } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CircleCheck, CircleDot, Heart } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { thumbUrl } from "../lib/api";
 import { formatDuration, monthLabel } from "../lib/format";
 import type { MediaItem } from "../lib/types";
@@ -12,6 +12,15 @@ type Row =
 const GAP = 2;
 const HEADER_HEIGHT = 58;
 const PADDING_X = 20;
+/** How far the pointer must move with the button down before it counts as a drag. */
+const DRAG_DISTANCE = 6;
+
+export interface ClickMods {
+  /** Cmd (or Ctrl): add or remove one item. */
+  toggle: boolean;
+  /** Shift: select everything between the last clicked item and this one. */
+  range: boolean;
+}
 
 interface Props {
   backupId: string;
@@ -19,11 +28,56 @@ interface Props {
   tileSize: number;
   /** Scroll to the header with this label; `nonce` makes repeated jumps work. */
   jumpTo: { label: string; nonce: number } | null;
-  onOpen: (index: number) => void;
+  selected: Set<string>;
+  /** A click on a tile: opens it, or with ⌘ or Shift selects it. */
+  onSelect: (index: number, mods: ClickMods) => void;
+  /** The pointer was dragged from this tile: start dragging files out of the window. */
+  onDragOut: (index: number) => void;
+  /** A click on the empty space between tiles. */
+  onBackgroundClick: () => void;
 }
 
-export function PhotoGrid({ backupId, items, tileSize, jumpTo, onOpen }: Props) {
+export function PhotoGrid({
+  backupId, items, tileSize, jumpTo, selected, onSelect, onDragOut, onBackgroundClick,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const press = useRef<{ x: number; y: number; index: number } | null>(null);
+  /** Set when the pointer moved far enough to drag, so the click that follows is ignored. */
+  const dragged = useRef(false);
+
+  const tileIndex = (target: EventTarget) => {
+    const el = (target as HTMLElement).closest<HTMLElement>("[data-index]");
+    return el ? Number(el.dataset.index) : null;
+  };
+
+  // Watch for drags on the whole grid (not each tile), so a quick flick that leaves the
+  // tile at once still counts.
+  const onPointerDown = (e: PointerEvent) => {
+    const index = tileIndex(e.target);
+    press.current = e.button === 0 && index !== null ? { x: e.clientX, y: e.clientY, index } : null;
+    dragged.current = false;
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const p = press.current;
+    if (!p) return;
+    if (!(e.buttons & 1)) {
+      press.current = null;
+    } else if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_DISTANCE) {
+      press.current = null;
+      dragged.current = true;
+      onDragOut(p.index);
+    }
+  };
+  const onClickCapture = (e: MouseEvent) => {
+    if (dragged.current) {
+      // The end of a drag, not a click: don't open the item.
+      dragged.current = false;
+      e.stopPropagation();
+    }
+  };
+  const onClick = (e: MouseEvent) => {
+    if (tileIndex(e.target) === null) onBackgroundClick();
+  };
   const [width, setWidth] = useState(0);
 
   useLayoutEffect(() => {
@@ -75,7 +129,15 @@ export function PhotoGrid({ backupId, items, tileSize, jumpTo, onOpen }: Props) 
   }, [jumpTo?.nonce]);
 
   return (
-    <div className="grid-scroll" ref={scrollRef}>
+    <div
+      className="grid-scroll"
+      ref={scrollRef}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={() => (press.current = null)}
+      onClickCapture={onClickCapture}
+      onClick={onClick}
+    >
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
         {virtualizer.getVirtualItems().map((v) => {
           const row = rows[v.index];
@@ -88,9 +150,20 @@ export function PhotoGrid({ backupId, items, tileSize, jumpTo, onOpen }: Props) 
               {row.type === "header" ? (
                 row.label
               ) : (
-                row.items.map((item, n) => (
-                  <Tile key={item.id} backupId={backupId} item={item} size={tile} onClick={() => onOpen(row.start + n)} />
-                ))
+                row.items.map((item, n) => {
+                  const index = row.start + n;
+                  return (
+                    <Tile
+                      key={item.id}
+                      backupId={backupId}
+                      item={item}
+                      index={index}
+                      size={tile}
+                      selected={selected.has(item.id)}
+                      onClick={(e) => onSelect(index, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey })}
+                    />
+                  );
+                })
               )}
             </div>
           );
@@ -134,13 +207,30 @@ export function Thumb({ backupId, item }: { backupId: string; item: MediaItem })
   );
 }
 
-function Tile({ backupId, item, size, onClick }: { backupId: string; item: MediaItem; size: number; onClick: () => void }) {
+interface TileProps {
+  backupId: string;
+  item: MediaItem;
+  index: number;
+  size: number;
+  selected: boolean;
+  onClick: (e: MouseEvent) => void;
+}
+
+function Tile({ backupId, item, index, size, selected, onClick }: TileProps) {
   return (
-    <button className="tile" style={{ width: size, height: size }} onClick={onClick} title={item.name}>
+    <button
+      className={`tile${selected ? " sel" : ""}`}
+      style={{ width: size, height: size }}
+      data-index={index}
+      aria-pressed={selected}
+      onClick={onClick}
+      title={item.name}
+    >
       <Thumb backupId={backupId} item={item} />
       {item.favorite ? <Heart size={13} className="tile-fav" fill="currentColor" /> : null}
       {item.liveVideo ? <CircleDot size={14} className="tile-live" /> : null}
       {item.kind === "video" ? <span className="tile-duration">{formatDuration(item.duration) || "▶"}</span> : null}
+      {selected ? <CircleCheck size={20} className="tile-check" aria-hidden /> : null}
     </button>
   );
 }

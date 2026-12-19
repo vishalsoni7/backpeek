@@ -1,14 +1,15 @@
-import { Camera, ChevronLeft, ChevronRight, CircleDot, Heart, Info, MapPin, Share, X } from "lucide-react";
-import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { itemDetails, openInMaps, rawUrl, viewUrl } from "../lib/api";
+import { Camera, ChevronLeft, ChevronRight, CircleDot, FolderDown, Heart, Info, MapPin, Share, X } from "lucide-react";
+import { anchorOf, type Anchor } from "../lib/api";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { itemDetails, openInMaps, rawUrl, thumbUrl, viewUrl } from "../lib/api";
 import { dayLabel, formatDuration, formatSize, timeLabel } from "../lib/format";
 import type { Details, MediaItem } from "../lib/types";
 import { Thumb } from "./PhotoGrid";
 
-/** How far (in trackpad scroll units) a two-finger swipe must travel to change photo. */
-const SWIPE_THRESHOLD = 90;
-/** A swipe has ended when no scroll events arrive for this long (ms), including momentum. */
-const SWIPE_END_MS = 160;
+/** Photos kept on each side of the current one, so a swipe always has something to show. */
+const NEIGHBOURS = 3;
+/** A scroll has settled when no scroll events arrive for this long (ms). */
+const SETTLE_MS = 120;
 
 interface Props {
   backupId: string;
@@ -17,53 +18,87 @@ interface Props {
   onIndex: (i: number) => void;
   onClose: () => void;
   onSave: (item: MediaItem) => void;
+  onShare: (item: MediaItem, anchor: Anchor) => void;
 }
 
-export function Viewer({ backupId, items, index, onIndex, onClose, onSave }: Props) {
+export function Viewer({ backupId, items, index, onIndex, onClose, onSave, onShare }: Props) {
   const item = items[index];
   const [showInfo, setShowInfo] = useState(false);
   const [playingLive, setPlayingLive] = useState(false);
 
-  // Like Photos: stop at the first and last item instead of wrapping around.
-  const [direction, setDirection] = useState<"next" | "prev" | null>(null);
-  const go = (to: number) => {
-    if (to < 0 || to >= items.length || to === index) return;
-    setDirection(to > index ? "next" : "prev");
-    onIndex(to);
-  };
-  const prev = () => go(index - 1);
-  const next = () => go(index + 1);
-
   useEffect(() => setPlayingLive(false), [item?.id]);
 
-  // Two-finger horizontal swipe on the trackpad: the photo follows the fingers, and past a
-  // threshold moves to the next/previous one. The rest of that gesture (including macOS's
-  // momentum scrolling) is then ignored, so one swipe moves exactly one photo.
-  const [dragX, setDragX] = useState(0);
-  const swipe = useRef({ total: 0, done: false, timer: 0 as number | undefined });
-  const onWheel = (e: WheelEvent) => {
-    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; // vertical scroll: not a swipe
-    const g = swipe.current;
-    window.clearTimeout(g.timer);
-    g.timer = window.setTimeout(() => {
-      g.total = 0;
-      g.done = false;
-      setDragX(0);
-    }, SWIPE_END_MS);
-    if (g.done) return;
-    g.total += e.deltaX;
-    const atStart = index === 0 && g.total < 0;
-    const atEnd = index === items.length - 1 && g.total > 0;
-    if (!atStart && !atEnd && Math.abs(g.total) >= SWIPE_THRESHOLD) {
-      g.done = true;
-      setDragX(0);
-      if (g.total > 0) next();
-      else prev();
-      return;
-    }
-    // Follow the fingers; resist at the ends (rubber band).
-    setDragX(-g.total * (atStart || atEnd ? 0.25 : 0.9));
+  // Swiping works like Photos: the photos sit side by side in a strip that macOS scrolls
+  // itself, so the photo follows the fingers exactly, with the system's own momentum, and
+  // snaps to the next one. Only the photos near the current one are in the strip.
+  const stripRef = useRef<HTMLDivElement>(null);
+  const start = Math.max(0, index - NEIGHBOURS);
+  const end = Math.min(items.length - 1, index + NEIGHBOURS);
+  const slides = items.slice(start, end + 1);
+  const onIndexRef = useRef(onIndex);
+  onIndexRef.current = onIndex;
+  const pos = useRef({ index, start });
+  pos.current = { index, start };
+  /** Where an arrow or filmstrip click is scrolling to, before the scroll finishes. */
+  const target = useRef<number | null>(null);
+
+  // Line the strip up with the current photo when it changes or the window resizes.
+  // The photos keep their keys, so when the strip shifts this jump can't be seen.
+  const align = () => {
+    const el = stripRef.current;
+    if (!el) return;
+    const want = (pos.current.index - pos.current.start) * el.clientWidth;
+    if (Math.abs(el.scrollLeft - want) > 1) el.scrollLeft = want;
   };
+  useLayoutEffect(align, [index, start]);
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(align);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // When the scrolling stops, the photo in view becomes the current one.
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    let timer: number | undefined;
+    const settle = () => {
+      window.clearTimeout(timer);
+      const to = pos.current.start + Math.round(el.scrollLeft / el.clientWidth);
+      // An arrow press interrupted an earlier slide: wait until we reach the new target.
+      if (target.current !== null && to !== target.current) return;
+      target.current = null;
+      if (to !== pos.current.index) onIndexRef.current(Math.max(0, Math.min(items.length - 1, to)));
+    };
+    const onScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(settle, SETTLE_MS);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("scrollend", settle);
+    return () => {
+      window.clearTimeout(timer);
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("scrollend", settle);
+    };
+  }, [items.length]);
+
+  // Arrows, keys and the filmstrip slide the strip too; far jumps go straight there.
+  const go = (to: number) => {
+    if (to < 0 || to >= items.length) return;
+    const el = stripRef.current;
+    if (el && Math.abs(to - index) <= NEIGHBOURS) {
+      target.current = to;
+      el.scrollTo({ left: (to - start) * el.clientWidth, behavior: "smooth" });
+    } else {
+      target.current = null;
+      onIndex(to);
+    }
+  };
+  const prev = () => go((target.current ?? index) - 1);
+  const next = () => go((target.current ?? index) + 1);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -103,32 +138,35 @@ export function Viewer({ backupId, items, index, onIndex, onClose, onSave }: Pro
           <Info size={18} />
         </button>
         <button className="icon-btn" onClick={() => onSave(item)} aria-label="Save to a folder" title="Save to a folder">
+          <FolderDown size={18} />
+        </button>
+        <button className="icon-btn" onClick={(e) => onShare(item, anchorOf(e.currentTarget))} aria-label="Share" title="Share">
           <Share size={18} />
         </button>
       </header>
 
       <div className="viewer-body">
-        <div className="viewer-main" onWheel={onWheel}>
+        <div className="viewer-main">
         <div className="viewer-stage" onClick={(e) => e.target === e.currentTarget && onClose()}>
-          <div
-            key={item.id}
-            className={`viewer-media${dragX ? " dragging" : ""}${direction ? ` from-${direction}` : ""}`}
-            style={dragX ? { transform: `translateX(${dragX}px)` } : undefined}
-            onClick={(e) => e.target === e.currentTarget && onClose()}
-          >
-          {item.kind === "video" ? (
-            <video key={item.id} src={rawUrl(backupId, item.id)} controls autoPlay playsInline />
-          ) : playingLive && item.liveVideo ? (
-            <video
-              key={item.liveVideo}
-              src={rawUrl(backupId, item.liveVideo)}
-              autoPlay
-              playsInline
-              onEnded={() => setPlayingLive(false)}
-            />
-          ) : (
-            <img key={item.id} src={viewUrl(backupId, item.id)} alt={item.name} draggable={false} />
-          )}
+          <div className="viewer-strip" ref={stripRef}>
+            {slides.map((it, n) => {
+              const i = start + n;
+              const current = i === index;
+              return (
+                <div key={it.id} className="viewer-media" onClick={(e) => e.target === e.currentTarget && onClose()}>
+                  {current && it.kind === "video" ? (
+                    <video src={rawUrl(backupId, it.id)} controls autoPlay playsInline />
+                  ) : current && playingLive && it.liveVideo ? (
+                    <video src={rawUrl(backupId, it.liveVideo)} autoPlay playsInline onEnded={() => setPlayingLive(false)} />
+                  ) : it.kind === "photo" && Math.abs(i - index) <= 1 ? (
+                    // The current photo and its neighbours at full size, so swiping shows them sharp.
+                    <img src={viewUrl(backupId, it.id)} alt={it.name} draggable={false} />
+                  ) : (
+                    <img src={thumbUrl(backupId, it.id)} alt={it.name} draggable={false} className="slide-thumb" />
+                  )}
+                </div>
+              );
+            })}
           </div>
           {index > 0 ? (
             <button className="nav prev" aria-label="Previous" onClick={prev}><ChevronLeft size={26} /></button>
