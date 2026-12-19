@@ -29,10 +29,7 @@ pub fn aes_unwrap(kek: &[u8], wrapped: &[u8]) -> Option<Vec<u8>> {
     let n = wrapped.len() / 8 - 1;
     let mut a = [0u8; 8];
     a.copy_from_slice(&wrapped[..8]);
-    let mut r: Vec<[u8; 8]> = wrapped[8..]
-        .chunks_exact(8)
-        .map(|c| c.try_into().unwrap())
-        .collect();
+    let mut r: Vec<[u8; 8]> = wrapped[8..].as_chunks::<8>().0.to_vec();
 
     for j in (0..6).rev() {
         for i in (0..n).rev() {
@@ -111,7 +108,7 @@ impl DecryptingReader {
         // previous ciphertext block.
         let cipher_text = &buf[prev_len as usize..];
         let mut blocks: Vec<aes::Block> =
-            cipher_text.chunks_exact(16).map(|c| aes::Block::try_from(c).unwrap()).collect();
+            cipher_text.as_chunks::<16>().0.iter().map(|&c| aes::Block::from(c)).collect();
         self.cipher.decrypt_blocks(&mut blocks);
         let mut out = Vec::with_capacity(cipher_text.len());
         for (i, block) in blocks.iter().enumerate() {
@@ -172,7 +169,7 @@ pub fn cbc_encrypt(key: &Key, iv: &[u8; 16], data: &[u8]) -> Vec<u8> {
     let mut buf = data.to_vec();
     buf.extend(std::iter::repeat_n(pad as u8, pad));
     let mut prev = *iv;
-    for chunk in buf.chunks_exact_mut(16) {
+    for chunk in buf.as_chunks_mut::<16>().0 {
         for (b, p) in chunk.iter_mut().zip(prev) {
             *b ^= p;
         }
@@ -189,7 +186,7 @@ pub fn cbc_decrypt(key: &Key, iv: &[u8; 16], data: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let cipher = Aes256::new_from_slice(key).ok()?;
-    let mut blocks: Vec<aes::Block> = data.chunks_exact(16).map(|c| aes::Block::try_from(c).unwrap()).collect();
+    let mut blocks: Vec<aes::Block> = data.as_chunks::<16>().0.iter().map(|&c| aes::Block::from(c)).collect();
     cipher.decrypt_blocks(&mut blocks);
     let mut out = Vec::with_capacity(data.len());
     for (i, block) in blocks.iter().enumerate() {
