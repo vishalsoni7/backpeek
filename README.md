@@ -10,9 +10,16 @@
   Free, open source, and 100% offline.
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/vishalsoni7/backpeek/releases/latest"><b>⬇️ Download for Mac</b></a>
+  &nbsp;·&nbsp; macOS 11 or newer &nbsp;·&nbsp; Apple Silicon and Intel
+</p>
 
-> ⚠️ **Early development.** Works with encrypted and unencrypted backups. See the [roadmap](#roadmap).
+<p align="center">
+  <img src="docs/screenshots/library.png" width="860" alt="BackPeek showing an iPhone backup's photos by month, with albums, media types and photos from apps in the sidebar" />
+</p>
+
+---
 
 ## Why BackPeek?
 
@@ -25,10 +32,35 @@ BackPeek is:
 - **Read-only** — it never changes your backups.
 - **Built for photos** — a real gallery with fast scrolling, not a file browser.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/home.png" alt="Pick a backup, including encrypted ones" /></td>
+    <td><img src="docs/screenshots/viewer.png" alt="Viewer with filmstrip and photo details" /></td>
+  </tr>
+  <tr>
+    <td align="center">Pick any backup on your Mac, even encrypted ones</td>
+    <td align="center">Swipe through photos; see camera, lens and location</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/select.png" alt="Several photos selected, with Share, Copy and Export buttons" /></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Select photos to share with AirDrop, Messages or Mail, copy, drag out or export them</td>
+  </tr>
+</table>
+
+<sub>Screenshots use made-up sample photos.</sub>
+
 ## Download
 
-Get the latest `.dmg` from [Releases](https://github.com/vishalsoni7/backpeek/releases).
-There are separate builds for Apple Silicon (M1 and newer, `aarch64`) and Intel Macs (`x64`).
+Get the latest `.dmg` from [Releases](https://github.com/vishalsoni7/backpeek/releases/latest):
+
+- **Apple Silicon** (M1 and newer): `BackPeek_…_aarch64.dmg`
+- **Intel Macs:** `BackPeek_…_x64.dmg`
+
+Not sure which you have? Open  → **About This Mac**. "Chip: Apple M…" means Apple Silicon.
 
 ### First launch on Mac
 
@@ -62,7 +94,7 @@ macOS protects the folder where backups are kept. Give BackPeek **Full Disk Acce
 - [x] Encrypted backups (with your backup password), decrypted on the fly
 - [x] Fast thumbnails (Apple ImageIO, hardware AES) and smooth scrolling for 50,000+ photos
 - [x] Thumbnails saved between launches — encrypted for encrypted backups
-- [x] Select several items (click, ⌘-click, Shift-click, ⌘A); Share menu (AirDrop, Messages, Mail…),
+- [x] Select several items (⌘-click, Shift-click, ⌘A); Share menu (AirDrop, Messages, Mail…),
       drag to Finder or another app, ⌘C to copy as files
 - [ ] Map of where photos were taken
 - [ ] Remember password in macOS Keychain (optional)
@@ -130,3 +162,7 @@ git tag v0.1.0 && git push origin v0.1.0
 ## License
 
 [MIT](LICENSE) © Vishal Soni
+
+---
+
+<sub>BackPeek is an independent project and is not affiliated with or endorsed by Apple Inc. iPhone, iTunes and Finder are trademarks of Apple Inc.</sub>
